@@ -912,8 +912,71 @@ if show_login_page():
             )
 
 
+    def determine_graduation_status(value):
+        invalid_result = {
+            "status": "Please correct the graduation date format",
+            "icon": "⚠️",
+            "color": "#b45309",
+            "bg_color": "#fff7ed",
+            "formatted": "Not provided",
+        }
+
+        if pd.isna(value) or str(value).strip() == "":
+            return invalid_result
+
+        raw_value = str(value).strip()
+        cleaned = re.sub(r"\s+", " ", raw_value).strip()
+        cleaned = re.sub(r"(\d+)(st|nd|rd|th)", r"\1", cleaned, flags=re.IGNORECASE)
+
+        if re.search(r"(?:or|/)", cleaned, flags=re.IGNORECASE):
+            return invalid_result
+
+        month_names = [
+            "january", "february", "march", "april", "may", "june",
+            "july", "august", "september", "october", "november", "december"
+        ]
+        if not re.search(r"\d{4}", cleaned, flags=re.IGNORECASE):
+            return invalid_result
+
+        if not any(month in cleaned.lower() for month in month_names):
+            return invalid_result
+
+        formats = [
+            "%B %Y", "%b %Y", "%d %B %Y", "%d %b %Y",
+            "%B, %Y", "%b, %Y", "%d %B, %Y", "%d %b, %Y"
+        ]
+
+        parsed_date = None
+        for fmt in formats:
+            try:
+                parsed_date = datetime.strptime(cleaned, fmt)
+                break
+            except ValueError:
+                continue
+
+        if parsed_date is None:
+            return invalid_result
+
+        formatted = parsed_date.strftime("%B %Y")
+        if parsed_date.date() <= datetime.now().date():
+            return {
+                "status": "Graduated",
+                "icon": "✅",
+                "color": "#166534",
+                "bg_color": "#dcfce7",
+                "formatted": formatted,
+            }
+
+        return {
+            "status": "Not graduated yet",
+            "icon": "🎓",
+            "color": "#1d4ed8",
+            "bg_color": "#dbeafe",
+            "formatted": formatted,
+        }
+
     # ---- Tab Structure ----
-    tab1, tab2, tab4, tab5, tab6 = st.tabs(["📊 Overall High School Analysis", "👨‍🎓 Individual High School Analysis", "🚪 Dropouts", "🎓 Overall Tertiary Analysis", "📇 Individual Tertiary Analysis"])
+    tab1, tab2, tab4, tab5, tab6, tab7 = st.tabs(["📊 Overall High School Analysis", "👨‍🎓 Individual High School Analysis", "🚪 Dropouts", "🎓 Overall Tertiary Analysis", "📇 Student Contact Information", "🎓 Alumni"])
 
     # --- Tab 1 ---
     with tab1:
@@ -1748,69 +1811,6 @@ if show_login_page():
     with tab6:
         st.markdown("### 📇 Student Contact Information")
 
-        def determine_graduation_status(value):
-            invalid_result = {
-                "status": "Please correct the graduation date format",
-                "icon": "⚠️",
-                "color": "#b45309",
-                "bg_color": "#fff7ed",
-                "formatted": "Not provided",
-            }
-
-            if pd.isna(value) or str(value).strip() == "":
-                return invalid_result
-
-            raw_value = str(value).strip()
-            cleaned = re.sub(r"\s+", " ", raw_value).strip()
-            cleaned = re.sub(r"(\d+)(st|nd|rd|th)", r"\1", cleaned, flags=re.IGNORECASE)
-
-            if re.search(r"(?:or|/)", cleaned, flags=re.IGNORECASE):
-                return invalid_result
-
-            month_names = [
-                "january", "february", "march", "april", "may", "june",
-                "july", "august", "september", "october", "november", "december"
-            ]
-            if not re.search(r"\d{4}", cleaned, flags=re.IGNORECASE):
-                return invalid_result
-
-            if not any(month in cleaned.lower() for month in month_names):
-                return invalid_result
-
-            formats = [
-                "%B %Y", "%b %Y", "%d %B %Y", "%d %b %Y",
-                "%B, %Y", "%b, %Y", "%d %B, %Y", "%d %b, %Y"
-            ]
-
-            parsed_date = None
-            for fmt in formats:
-                try:
-                    parsed_date = datetime.strptime(cleaned, fmt)
-                    break
-                except ValueError:
-                    continue
-
-            if parsed_date is None:
-                return invalid_result
-
-            formatted = parsed_date.strftime("%B %Y")
-            if parsed_date.date() <= datetime.now().date():
-                return {
-                    "status": "Graduated",
-                    "icon": "✅",
-                    "color": "#166534",
-                    "bg_color": "#dcfce7",
-                    "formatted": formatted,
-                }
-
-            return {
-                "status": "Not graduated yet",
-                "icon": "🎓",
-                "color": "#1d4ed8",
-                "bg_color": "#dbeafe",
-                "formatted": formatted,
-            }
-
         if student_contact_df is not None and not student_contact_df.empty:
             contact_df = student_contact_df.copy()
             contact_df.columns = contact_df.columns.astype(str).str.strip()
@@ -1967,3 +1967,265 @@ if show_login_page():
                         use_container_width=True,
                         hide_index=True,
                     )
+
+    # --- Tab 7 ---
+    with tab7:
+        st.markdown(
+            """
+            <div style="background: linear-gradient(135deg, #1d4ed8 0%, #7c3aed 55%, #db2777 100%);
+                        border-radius: 18px; padding: 24px 28px; margin-bottom: 18px;
+                        box-shadow: 0 8px 24px rgba(76, 29, 149, 0.18); color: white;">
+                <div style="font-size: 0.78rem; font-weight: 800; letter-spacing: 0.12em;
+                            text-transform: uppercase; opacity: 0.82;">SAM Elimu Community</div>
+                <div style="font-size: 1.8rem; font-weight: 800; margin-top: 5px;">🎓 Alumni Directory</div>
+                <div style="font-size: 0.95rem; margin-top: 7px; opacity: 0.9;">
+                    Celebrating students who have completed their expected graduation journey.
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        if student_contact_df is None or student_contact_df.empty:
+            st.info("No student contact records are available yet.")
+        else:
+            alumni_source = student_contact_df.copy()
+            alumni_source.columns = alumni_source.columns.astype(str).str.strip()
+
+            if "Name" not in alumni_source.columns:
+                st.error("The contact information file must include a `Name` column.")
+            else:
+                alumni_source = alumni_source.dropna(how="all").copy()
+                alumni_source["Name"] = alumni_source["Name"].astype("string").str.strip()
+                alumni_source = alumni_source[
+                    alumni_source["Name"].notna() & alumni_source["Name"].ne("")
+                ]
+
+                if "Timestamp" in alumni_source.columns:
+                    alumni_source["_submitted_at"] = pd.to_datetime(
+                        alumni_source["Timestamp"], errors="coerce"
+                    )
+                    alumni_source = alumni_source.sort_values(
+                        "_submitted_at", ascending=False, na_position="last"
+                    )
+                    alumni_source = alumni_source.drop_duplicates(
+                        subset="Name", keep="first"
+                    ).drop(columns="_submitted_at")
+                else:
+                    alumni_source = alumni_source.drop_duplicates(
+                        subset="Name", keep="last"
+                    )
+
+                alumni_source = alumni_source.rename(
+                    columns={"Name": "Student", "Timestamp": "Last updated on"}
+                )
+                graduation_field = next(
+                    (
+                        column for column in alumni_source.columns
+                        if "expected graduation" in str(column).lower()
+                        or "graduation" in str(column).lower()
+                    ),
+                    None,
+                )
+
+                if graduation_field is None:
+                    st.error(
+                        "The contact information file must include an expected graduation date column."
+                    )
+                else:
+                    graduation_details = alumni_source[graduation_field].apply(
+                        determine_graduation_status
+                    )
+                    alumni_df = alumni_source[
+                        graduation_details.apply(
+                            lambda details: details["status"] == "Graduated"
+                        )
+                    ].copy()
+
+                    alumni_df["Graduation date"] = graduation_details.loc[
+                        alumni_df.index
+                    ].apply(lambda details: details["formatted"])
+                    alumni_df["Graduation status"] = "Graduated"
+
+                    if alumni_df.empty:
+                        st.info("No graduated students found in the latest contact records.")
+                    else:
+                        parsed_graduation_dates = pd.to_datetime(
+                            alumni_df["Graduation date"],
+                            format="%B %Y",
+                            errors="coerce",
+                        )
+                        latest_graduation = parsed_graduation_dates.max()
+                        latest_graduation_label = (
+                            latest_graduation.strftime("%B %Y")
+                            if pd.notna(latest_graduation)
+                            else "N/A"
+                        )
+                        school_count = (
+                            alumni_df["School"].dropna().astype(str).str.strip().ne("").nunique()
+                            if "School" in alumni_df.columns
+                            else 0
+                        )
+
+                        metric_cards = [
+                            ("🎓", "Graduated students", len(alumni_df), "#1d4ed8"),
+                            ("🏫", "Schools represented", school_count, "#7c3aed"),
+                            ("📅", "Latest graduation", latest_graduation_label, "#db2777"),
+                        ]
+                        metric_columns = st.columns(3)
+                        for column, (icon, label, value, accent) in zip(
+                            metric_columns, metric_cards
+                        ):
+                            with column:
+                                st.markdown(
+                                    f"""
+                                    <div style="background: white; border: 1px solid #e2e8f0;
+                                                border-top: 4px solid {accent}; border-radius: 14px;
+                                                padding: 16px 18px; min-height: 108px;
+                                                box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);">
+                                        <div style="font-size: 1.35rem;">{icon}</div>
+                                        <div style="font-size: 0.78rem; color: #64748b;
+                                                    text-transform: uppercase; letter-spacing: 0.06em;
+                                                    font-weight: 700; margin-top: 5px;">{label}</div>
+                                        <div style="font-size: 1.45rem; color: #0f172a;
+                                                    font-weight: 800; margin-top: 4px;">{value}</div>
+                                    </div>
+                                    """,
+                                    unsafe_allow_html=True,
+                                )
+
+                        st.markdown("<br>", unsafe_allow_html=True)
+                        st.markdown(
+                            "#### 🔎 Find an alumnus",
+                            help="Search the latest contact record for each student.",
+                        )
+                        filter_columns = st.columns([3, 1])
+                        with filter_columns[0]:
+                            alumni_search = st.text_input(
+                                "Search alumni",
+                                placeholder="Name, school, course, email, or phone",
+                                key="alumni_search",
+                            ).strip()
+
+                        school_options = ["All schools"]
+                        if "School" in alumni_df.columns:
+                            school_options += sorted(
+                                alumni_df["School"].dropna().astype(str).str.strip()
+                                .loc[lambda values: values != ""].unique().tolist()
+                            )
+                        with filter_columns[1]:
+                            selected_alumni_school = st.selectbox(
+                                "School",
+                                options=school_options,
+                                key="alumni_school",
+                            )
+
+                        filtered_alumni = alumni_df
+                        if selected_alumni_school != "All schools":
+                            filtered_alumni = filtered_alumni[
+                                filtered_alumni["School"].astype(str).str.strip()
+                                == selected_alumni_school
+                            ]
+                        if alumni_search:
+                            searchable_columns = [
+                                column
+                                for column in [
+                                    "Student", "School", "Course", "Email",
+                                    "Phone number",
+                                ]
+                                if column in filtered_alumni.columns
+                            ]
+                            if searchable_columns:
+                                matches = filtered_alumni[searchable_columns].astype(
+                                    "string"
+                                ).apply(
+                                    lambda column: column.str.contains(
+                                        alumni_search, case=False, na=False
+                                    )
+                                ).any(axis=1)
+                                filtered_alumni = filtered_alumni[matches]
+
+                        st.markdown(
+                            f"**Showing {len(filtered_alumni)} of {len(alumni_df)} alumni**"
+                        )
+                        if filtered_alumni.empty:
+                            st.info("No alumni match the selected filters.")
+                        else:
+                            table_alumni = filtered_alumni.copy()
+                            table_alumni["_graduation_sort"] = pd.to_datetime(
+                                table_alumni["Graduation date"],
+                                format="%B %Y",
+                                errors="coerce",
+                            )
+                            table_alumni = table_alumni.sort_values(
+                                ["_graduation_sort", "Student"],
+                                ascending=[False, True],
+                            ).drop(columns="_graduation_sort")
+
+                            preferred_columns = [
+                                "Student",
+                                "Graduation date",
+                                "Graduation status",
+                                "School",
+                                "Course",
+                                "Email",
+                                "Phone number",
+                                "LinkedIn profile",
+                            ]
+                            table_alumni = table_alumni[
+                                [
+                                    column for column in preferred_columns
+                                    if column in table_alumni.columns
+                                ]
+                            ]
+
+                            table_config = {
+                                "Student": st.column_config.TextColumn(
+                                    "Student", width="large"
+                                ),
+                                "Graduation date": st.column_config.TextColumn(
+                                    "Graduation date", width="medium"
+                                ),
+                                "Graduation status": st.column_config.TextColumn(
+                                    "Status", width="small"
+                                ),
+                                "School": st.column_config.TextColumn(
+                                    "School", width="medium"
+                                ),
+                                "Course": st.column_config.TextColumn(
+                                    "Course", width="medium"
+                                ),
+                                "Email": st.column_config.TextColumn(
+                                    "Email", width="large"
+                                ),
+                                "Phone number": st.column_config.TextColumn(
+                                    "Phone", width="medium"
+                                ),
+                            }
+                            if "LinkedIn profile" in table_alumni.columns:
+                                table_config["LinkedIn profile"] = (
+                                    st.column_config.LinkColumn(
+                                        "LinkedIn",
+                                        display_text="Open profile",
+                                    )
+                                )
+
+                            st.dataframe(
+                                table_alumni,
+                                use_container_width=True,
+                                hide_index=True,
+                                height=min(420, 38 * len(table_alumni) + 42),
+                                column_config=table_config,
+                            )
+
+                            st.download_button(
+                                "📥 Download alumni list",
+                                data=filtered_alumni.to_csv(index=False),
+                                file_name="alumni_list.csv",
+                                mime="text/csv",
+                                use_container_width=True,
+                            )
+
+                        st.caption(
+                            "Only the latest contact submission is shown for each student."
+                        )
