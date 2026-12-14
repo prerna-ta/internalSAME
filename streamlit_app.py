@@ -522,8 +522,398 @@ if show_login_page():
             </div>
         """, unsafe_allow_html=True)
 
+    # ==========================================
+    # ---- Tertiary Performance Insights -------
+    # ==========================================
+    def render_tertiary_insights(data):
+        """Tertiary tab: all performance-insight charts. Self-contained (settings, helpers and charts)
+        so the whole feature lives in this one function. Respects the tab's filters."""
+        import re
+
+        # ---- Settings and helpers ----
+        # Grade points on a 4-point scale. Letter grades map directly; the qualitative
+        # KNEC (Distinction/Credit) and CBET (Mastery/Proficiency/Competent) grades map
+        # to their nearest letter equivalent so every graded unit is comparable.
+        TERTIARY_GRADE_POINTS = {
+            "A": 4.0, "A-": 3.7, "B+": 3.5, "B": 3.0, "B-": 2.7, "C+": 2.5, "C": 2.0, "C-": 1.7,
+            "D+": 1.5, "D": 1.0, "D-": 0.7, "E": 0.0, "F": 0.0,
+            "DISTINCTION": 4.0, "MASTERY": 4.0,
+            "CREDIT": 3.0, "PROFICIENCY": 3.0, "PROFICIENY": 3.0,
+            "COMPETENT": 2.0,
+        }
+
+        # Subject areas are matched on keywords in the unit NAME (unit codes differ by university).
+        # First matching group wins, so order matters (e.g. 'Engineering Mathematics' -> Mathematics).
+        TERTIARY_SUBJECT_KEYWORDS = [
+            ("Mathematics & Statistics", r"MATH|CALCUL|ALGEBRA|STATISTIC|PROBABILIT|GEOMETRY|DIFFERENTIAL EQUATION|NUMERICAL|QUANTITATIVE|ARITHMETIC|TRIGONOMETR|OPERATIONS RESEARCH|COMPLEX ANALYSIS|COMLPEX ANALYSIS|REAL ANALYSIS|MATEMATIC|DOFFERENTIAL|SAMPLING|TIME SERIES|DATA ANALYSIS|NUMERACY|ACTURIAL|TRIGONEM|VECTOR|ERROR ANALYSIS"),
+            ("Computing & ICT", r"COMPUT|PROGRAMM|\bICT\b|DIGITAL|INFORMATION TECHNOLOGY|INFORMATION SYSTEM|INFORMATION LITERACY|DATABASE|DATA STRUCTURE|SOFTWARE|NETWORK|INTERNET|\bWEB\b|OPERATING SYSTEM|ALGORITHM|SYSTEMS? ANALYSIS|WORD PROCESSING|SPREADSHEET|SPREDSHEET|JAVA|PYTHON|INERNET|COPM|OBJECT ORIENTED|COMPUTER REPAIR"),
+            ("Beauty & Cosmetology", r"COSMETOLOGY|BEAUTY|\bHAIR|BRAID|SALON|\bNAIL|MANICURE|PEDICURE|MASSAGE|FACIAL|MAKEUP|MAKE-UP|REFLEXOLOGY|ELECTROTHERAPY|FARADIC|BODY TREATMENT|CATWALK|MODELLING"),
+            ("Health & Nursing", r"NURS|MIDWIFE|ANATOM|PHYSIOLOG|PHARMAC|MICROBIOLOG|PARASITOLOG|BIOCHEMISTRY|MEDIC|HEALTH|NUTRITION|DIET|\bHIV\b|\bAIDS\b|PATHOLOG|FIRST AID|EMERGENCY|CLINIC|CLICAL|DISEASE|REPRODUCTIVE|MATERNAL|IMMUNOLOG|EPIDEMIOLOG|SURGERY|SURGICAL|PAEDIATRIC|PEDIATRIC|HYGIENE|PSYCHIATR|INFECTION|URINARY|HEMATO|HAEMATO|CRITICAL CARE|CRITICALLY|LIFE SUPPORT|OUTPATIENT|SKILLS LAB|LAB TECHNIQUE|RESPIRATORY|DIGESTIVE|NEURO|PHYSIOTHER|PHYSICAL THERAPY|TRAUM|ORTHOP|SPLINT|TRACTION|EMBR[YI]OLOG|HISTOLOG|EPIME|EPIDEM|IMMUNI[SZ]|PEADIA|ONCHOLOG|ONCOLOG|RADIOLOG|BLOOD|LYMPH|BIOCHEMIS|NUTRIENT|PHSIOTHER|CLIENT CARE"),
+            ("Sciences", r"PHYSICS|PYSICS|\bCHEMISTRY|\bCHEM\b|BIOLOG|BOTANY|ZOOLOGY|ECOLOGY|GENETIC|ORGANIC|INORGANIC|\bCELL\b|MOLECULAR|OPTICS|ELECTROMAGN|ELECOMAGN|KINETICS|ELECTROCHEM|THERMODYNAMIC|ELECTRICITY|MAGNETISM|METROLOGY|ENERGY|ELECROMAGN"),
+            ("Engineering & Technical", r"ENGINEER|ENGINER|ELECTRICAL|ELECTRONIC|MECHANIC|DRAWING|WORKSHOP|CIRCUIT|CONSTRUCTION|STRUCTUR|SURVEY|\bCIVIL\b|MATERIALS?\b|MATEARIAL|FLUID|MACHINE|INSTRUMENTATION|MEASUREMENT|HYDRAULIC|CONCRETE|BUILDING|COSMETOLOGY|BEAUTY|\bHAIR|CARPENTRY|MASONRY|PLUMBING|WELDING|TECHNICAL|ELECTONIC|ELECTRONIS|WORKSH|ARCHITECT|AUTOCAD|\bGIS\b|PHOTOGRAMM|CARTOGRAPH|MATERAIL|ROAD|HARDWARE|TRADE THEORY|TRADE PRACTICE"),
+            ("Education & Psychology", r"EDUCATION|EDUCTION|CURRICULUM|INSTRUCTION|TEACHING|PEDAGOG|PSYCHOLOG|COUNSEL|COUNCEL|GUIDANCE|LEARNING|CLASSROOM|SUBJECT METHOD|SPECIAL NEEDS|ASSESSMENT|ASSESMENT|PERSONALITY|PSYCOLOG|SUBJECTS? METHODS|GROUP TECHNIQUE|CRISIS INTERVENTION"),
+            ("Communication & Languages", r"COMMUNICATION|ENGLISH|KISWAHILI|FRENCH|GERMAN|LITERATURE|LITERARY|LINGUISTIC|PHONOLOG|PHONETIC|GRAMMA|LANGUAGE|WRITING|\bORAL\b|READING|JOURNALISM|\bMEDIA\b|POETRY|DRAMA|THEATRE|\bNOVEL|MORPHOLOGY|MRPHOLOGY|SYNTAX|DISCOURSE|SPEAKING|FASIHI|LUGHA|ISIMU|MAWASILIANO|SARUFI|COMMUNICA|COMMUNCA|COMMUNICATOIN|C0MMUNICATION|STYLISTIC|COMMUNIACTION|\bOTAL\b|PROSE|PHOTOGRAPH|RADIO|TELEVISION|\bFILM\b|PUBLIC RELATIONS|MULTIMEDIA|AUDIO|SCRIPTING|INFORMATION SOURCING"),
+            ("Business, Economics & Tourism", r"ACCOUNT|FINANC|BUSINESS|BUSSINESS|ECONOMIC|MANAGEMENT|ENTREPREN|MARKETING|HUMAN RESOURCE|BANKING|AUDIT|\bTAX|PROCUREMENT|COMMERCE|ADMINISTRATION|TOURISM|\bTOUR\b|HOSPITALITY|INSURANCE|ACTUARI|OFFICE|LEADERSHIP|\bHRM?\b|MANPOWER|EMPLOYEE|JOB DESIGN|STRATEG|STRAGETIC|ORGANI[SZ]ATIONAL|PURCHASING|ECONMIC|ENTRE|ENTERP|MONETARY|SALES"),
+            ("Law", r"\bLAWS?\b|LEGAL|JURISPRUDENCE|CONSTITUTION|CRIMINAL|TORTS?\b|CONTRACT|EVIDENCE"),
+            ("Agriculture & Environment", r"AGRIC|CROP|\bSOIL|ANIMAL|LIVESTOCK|PLANT|HORTICULT|ENVIRONMENT|FOOD|FARM|IRRIGATION|FOREST|FLORA|FAUNA|ENVIROMENT"),
+            ("Social Sciences & Humanities", r"HISTOR|HOISTORY|SOCIOLOG|PHILOSOPH|RELIGI|\bCRE\b|ETHIC|GEOGRAPH|GEOLOG|GEOMORPH|CLIMATOLOG|METEOROLOG|\bMAPS?\b|SPATIAL|ARID|DEVELOPMENT|POLITIC|GOVERN|CULTUR|SOCIETY|SOCIAL|ANTHROPOLOG|GENDER|AFRICA|CRITICAL THINKING|COMMUNITY|PEACE|CONFLICT|HUMAN RIGHTS|CHRISTIAN|THEOLOG|BIBLE|REDEMPTION|IMPERIALIS|NATIONALISM|INTERNATIONAL|DEVELOPEMENT|BUREAUCRACY|DEVIANCE|SECURITY|COHESION"),
+            ("Research, Practicals & Life Skills", r"RESEARCH|ATTACHMENT|PRACTICUM|PRACTICAL|FIELD COURSE|PROJECT|LIFE ?SKILL|EMPLOYABILITY|SELF AWARENESS|BEHAVIOU?RAL|CREATIVE|INNOVATION|INTERNSHIP|SEMINAR|PROFESSIONALISM|PROCESSIONALISM"),
+        ]
+        _SUBJECT_PATTERNS = [(name, re.compile(pattern)) for name, pattern in TERTIARY_SUBJECT_KEYWORDS]
+
+
+        def _subject_area(unit_name):
+            text = str(unit_name).upper()
+            for name, pattern in _SUBJECT_PATTERNS:
+                if pattern.search(text):
+                    return name
+            return "Other"
+
+
+        # Colors (validated reference palette): one accent hue, status colors for outcomes.
+        C_BLUE = "#2a78d6"
+        C_RED = "#e34948"
+        C_GOOD = "#0ca30c"
+        C_CRITICAL = "#d03b3b"
+        C_MISSING = "#b5b3ad"
+        C_REF = "#8a8984"
+        C_TEXT_MUTED = "#6b6a66"
+        GRADE_BAND_COLORS = {"A": "#0d366b", "B": "#256abf", "C": "#5598e7", "D": "#9ec5f4", "E": "#cde2fb"}
+
+
+        TREND_MIN_UNITS = 1       # a semester needs this many graded units to count towards a trend
+        TREND_MIN_TERMS = 2       # a student needs this many such semesters to get a trend
+        TREND_THRESHOLD = 0.1     # grade points per semester; smaller changes count as "Steady"
+        TREND_ATTENTION = -0.2    # falling at least this fast per semester flags the student
+        ATTENTION_MAX_GPA = 2.0   # an average below this (C) flags the student
+        ATTENTION_MIN_FAILS = 2   # this many failed units flags the student
+
+
+        def _first_int(value):
+            if pd.isna(value):
+                return 0
+            m = re.search(r"\d+", str(value))
+            return int(m.group()) if m else 0
+
+
+        def _grade_band(gp):
+            if gp >= 3.7:
+                return "A"
+            if gp >= 2.7:
+                return "B"
+            if gp >= 1.7:
+                return "C"
+            if gp >= 0.7:
+                return "D"
+            return "E"
+
+
+        def _short(text, n=42):
+            text = str(text)
+            return text if len(text) <= n else text[: n - 1] + "…"
+
+
+        def _style_fig(fig, height, legend=True):
+            fig.update_layout(
+                template="plotly_white",
+                height=height,
+                margin=dict(l=10, r=10, t=30 if legend else 10, b=10),
+                font=dict(size=12, color="#0b0b0b"),
+                hoverlabel=dict(bgcolor="white", font_size=12),
+                showlegend=legend,
+                legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="left", x=0, title=None,
+                            traceorder="normal"),
+            )
+            fig.update_xaxes(showgrid=False, linecolor="#d6d5d0", ticks="")
+            fig.update_yaxes(gridcolor="#ecebe8", zeroline=False, linecolor="#d6d5d0")
+            return fig
+
+
+        def _section_title(title, how_to_read):
+            st.markdown(f"##### {title}")
+            st.caption(how_to_read)
+
+        # ---- Charts ----
+        st.markdown("""
+            <div style='background-color: #87cefa; padding: 6px; border-radius: 4px; text-align: center; margin-bottom: 15px;'>
+                <span style='color: black; font-weight: bold; font-size: 16px;'>📈 Performance Insights</span>
+            </div>
+        """, unsafe_allow_html=True)
+
+        df = data.copy()
+        df["GP"] = df["Grade"].astype(str).str.strip().str.upper().map(TERTIARY_GRADE_POINTS)
+        # A unit recorded only as FAIL (no letter grade) counts as E = 0 so failures never drop out of averages.
+        # A unit recorded only as PASS stays out: it could be anything from A to D.
+        df.loc[df["GP"].isna() & (df["Result"] == "FAIL"), "GP"] = 0.0
+        bare_pass_units = int((df["GP"].isna() & (df["Result"] == "PASS")).sum())
+        df["Year_No"] = df["Year"].apply(_first_int)
+        df["Sem_No"] = df["Semester"].apply(_first_int)
+        df["Term_Key"] = df["Year_No"] * 10 + df["Sem_No"]
+        df["Term"] = np.where(
+            df["Sem_No"] > 0,
+            "Y" + df["Year_No"].astype(str) + " S" + df["Sem_No"].astype(str),
+            "Y" + df["Year_No"].astype(str),
+        )
+        df["Has_Result"] = df["Result"].isin(["PASS", "FAIL"])
+
+        graded = df.dropna(subset=["GP"]).copy()
+        if graded.empty:
+            st.info("No graded units (letter or competency grades) for the current filters, so grade-point insights are unavailable.")
+            return
+
+        # ---- Student-level aggregates ----
+        per_student = df.groupby("Student").agg(
+            School=("School", "first"),
+            Course=("Course", "first"),
+            Units=("Unit Name", "count"),
+            With_Result=("Has_Result", "sum"),
+            Fails=("Result", lambda s: (s == "FAIL").sum()),
+        )
+        per_student["Completeness"] = np.where(
+            per_student["Units"] > 0, per_student["With_Result"] / per_student["Units"] * 100, 0
+        )
+        per_student = per_student.join(graded.groupby("Student")["GP"].agg(GPA="mean", Graded_Units="count"))
+
+        # ---- Trend across all semesters ----
+        # A semester counts if it has at least TREND_MIN_UNITS graded units; a student needs at least
+        # TREND_MIN_TERMS such semesters. A straight line is fitted through their semester averages
+        # (semesters with more units weigh more); its slope is the average change per semester.
+        term_units = (
+            graded.groupby(["Student", "Term_Key", "Term"])
+            .agg(GP=("GP", "mean"), Units=("GP", "count"))
+            .reset_index()
+        )
+        term_index = {k: i for i, k in enumerate(sorted(term_units["Term_Key"].unique()))}
+        term_units["X"] = term_units["Term_Key"].map(term_index)
+        usable_terms = term_units[term_units["Units"] >= TREND_MIN_UNITS].sort_values(["Student", "Term_Key"])
+        trend_rows = []
+        for student, grp in usable_terms.groupby("Student"):
+            steps = [f"{t}: {g:.1f}" for t, g in zip(grp["Term"], grp["GP"])]
+            path = "<br>".join(" → ".join(steps[i:i + 4]) for i in range(0, len(steps), 4))
+            slope = (np.polyfit(grp["X"], grp["GP"], 1, w=np.sqrt(grp["Units"]))[0]
+                     if len(grp) >= TREND_MIN_TERMS else np.nan)
+            trend_rows.append({"Student": student, "Slope": slope, "Terms": len(grp), "Path": path})
+        trend = pd.DataFrame(trend_rows, columns=["Student", "Slope", "Terms", "Path"]).set_index("Student")
+        trend["Trend"] = np.select(
+            [trend["Slope"] > TREND_THRESHOLD, trend["Slope"] < -TREND_THRESHOLD, trend["Slope"].notna()],
+            ["Improving", "Declining", "Steady"], default="Too early to tell",
+        )
+
+        # ---- Insight KPIs ----
+        overall_gpa = graded["GP"].mean()
+        completeness = df["Has_Result"].mean() * 100 if len(df) else 0
+        improving = int((trend["Trend"] == "Improving").sum())
+        declining = int((trend["Trend"] == "Declining").sum())
+        below_c = int((per_student["GPA"] < 2.0).sum())
+
+        k1, k2, k3, k4, k5 = st.columns(5)
+        kpis = [
+            (k1, "Average Grade Point", f"{overall_gpa:.2f} / 4", "#87cefa"),
+            (k2, "Results Reported", f"{completeness:.0f}%", "#87cefa"),
+            (k3, "Students Below C Average", f"{below_c}", "#f8d7da"),
+            (k4, "Students Improving", f"{improving}", "#d4edda"),
+            (k5, "Students Declining", f"{declining}", "#f8d7da"),
+        ]
+        for col, label, value, bg in kpis:
+            with col:
+                st.markdown(f'<div class="metric-header" style="background-color: {bg};">{label}</div>', unsafe_allow_html=True)
+                st.markdown(f'<div class="metric-card"><div class="metric-value">{value}</div></div>', unsafe_allow_html=True)
+        st.caption(
+            "Grades are scored A=4, B=3, C=2, D=1, E=0 (Distinction/Mastery=4, Credit/Proficiency=3, "
+            "Competent=2); a Fail with no grade counts as E. Units marked only Pass "
+            f"({bare_pass_units} here) or not yet reported have no score, so they are left out of the averages. "
+            "Improving/declining is based on each student's grades across all their semesters."
+        )
+
+        # ---- Row 2: institution reporting + course grade mix ----
+        r2c1, r2c2 = st.columns(2)
+
+        with r2c1:
+            _section_title(
+                "Result outcomes by institution",
+                "How are students doing at each institution, and where are results still missing? Each bar shows "
+                "the share of units **passed**, **failed** and **not yet reported**. Institutions with the highest "
+                "pass rate are at the top; long grey bars show where to follow up for results.",
+            )
+            inst = df.dropna(subset=["School"]).copy()
+            if inst.empty:
+                st.info("No institution information for the current filters.")
+            else:
+                inst["Outcome"] = inst["Result"].map({"PASS": "Passed", "FAIL": "Failed"}).fillna("No result yet")
+                counts = inst.pivot_table(index="School", columns="Outcome", values="Student",
+                                          aggfunc="count", fill_value=0)
+                for col in ["Passed", "Failed", "No result yet"]:
+                    if col not in counts:
+                        counts[col] = 0
+                totals = counts.sum(axis=1)
+                pct = counts.div(totals, axis=0) * 100
+                pct = pct.sort_values(["Passed", "Failed"], ascending=[True, False])
+                fig = go.Figure()
+                for outcome, color in [("Passed", C_GOOD), ("Failed", C_CRITICAL), ("No result yet", C_MISSING)]:
+                    fig.add_trace(go.Bar(
+                        y=[_short(s, 38) for s in pct.index], x=pct[outcome], name=outcome, orientation="h",
+                        marker=dict(color=color, line=dict(color="white", width=1)),
+                        customdata=np.stack([counts.loc[pct.index, outcome], totals.loc[pct.index], pct.index], axis=-1),
+                        hovertemplate="<b>%{customdata[2]}</b><br>" + outcome
+                                      + ": %{customdata[0]} of %{customdata[1]} units (%{x:.0f}%)<extra></extra>",
+                    ))
+                fig.update_layout(barmode="stack", bargap=0.25)
+                fig.update_xaxes(range=[0, 100], title="Share of units (%)", ticksuffix="%")
+                fig.update_yaxes(title=None, gridcolor="rgba(0,0,0,0)")
+                st.plotly_chart(_style_fig(fig, max(360, 24 * len(pct) + 110)), use_container_width=True)
+
+        with r2c2:
+            _section_title(
+                "Grade mix by course",
+                "Which courses produce the best grades? Each bar shows how a course's grades split between "
+                "A, B, C, D and E (darker = better). The strongest courses are at the top. "
+                "Courses with fewer than 5 graded units are left out.",
+            )
+            course_data = graded.dropna(subset=["Course"]).copy()
+            course_data["Band"] = course_data["GP"].apply(_grade_band)
+            course_n = course_data.groupby("Course")["GP"].agg(["mean", "count"])
+            course_n = course_n[course_n["count"] >= 5].sort_values("mean")
+            if course_n.empty:
+                st.info("Not enough graded units per course for the current filters.")
+            else:
+                course_data = course_data[course_data["Course"].isin(course_n.index)]
+                mix = (course_data.pivot_table(index="Course", columns="Band", values="GP", aggfunc="count", fill_value=0)
+                       .reindex(index=course_n.index, columns=list(GRADE_BAND_COLORS), fill_value=0))
+                mix_pct = mix.div(mix.sum(axis=1), axis=0) * 100
+                labels = [_short(c, 38) for c in mix_pct.index]
+                fig = go.Figure()
+                for band, color in GRADE_BAND_COLORS.items():
+                    fig.add_trace(go.Bar(
+                        y=labels, x=mix_pct[band], name=band, orientation="h",
+                        marker=dict(color=color, line=dict(color="white", width=1)),
+                        customdata=np.stack([mix[band], course_n["count"], course_n["mean"], mix_pct.index], axis=-1),
+                        hovertemplate="<b>%{customdata[3]}</b><br>Grade " + band
+                                      + ": %{customdata[0]} of %{customdata[1]} units (%{x:.0f}%)"
+                                      "<br>Course average: %{customdata[2]:.2f}<extra></extra>",
+                    ))
+                fig.update_layout(barmode="stack", bargap=0.25)
+                fig.update_xaxes(range=[0, 100], title="Share of graded units (%)", ticksuffix="%")
+                fig.update_yaxes(title=None, gridcolor="rgba(0,0,0,0)")
+                _style_fig(fig, max(360, 24 * len(mix_pct) + 110))
+                fig.update_layout(legend_title_text="Grade:")
+                st.plotly_chart(fig, use_container_width=True)
+
+        st.markdown("<br>", unsafe_allow_html=True)
+
+        # ---- Row 4: improvement trend + toughest subject areas ----
+        r4c1, r4c2 = st.columns(2)
+
+        with r4c1:
+            _section_title(
+                "Who is improving, who is slipping",
+                "Is each student's performance going up or down over time? Each bar shows how much their average "
+                f"grade changes per semester, using all their graded semesters (students with at least {TREND_MIN_TERMS}). "
+                "**Blue** = improving, **red** = declining, **grey** = roughly steady. "
+                "Hover over a bar to see the student's average for each semester.  \n"
+                f"A change of less than {TREND_THRESHOLD} grade points per semester (A=4 … E=0) counts as steady.",
+            )
+            rated = trend[trend["Slope"].notna()].sort_values("Slope").reset_index()
+            if rated.empty:
+                st.info(f"No students with {TREND_MIN_TERMS} or more graded semesters for the current filters.")
+            else:
+                colors = rated["Trend"].map({"Improving": C_BLUE, "Declining": C_RED, "Steady": C_MISSING})
+                fig = go.Figure(go.Bar(
+                    y=rated["Student"], x=rated["Slope"], orientation="h",
+                    marker=dict(color=colors, line=dict(color="white", width=1)),
+                    customdata=rated[["Trend", "Terms", "Path"]],
+                    hovertemplate="<b>%{y}</b> · %{customdata[0]}<br>Trend: %{x:+.2f} grade points per semester"
+                                  "<br>Across %{customdata[1]} semesters:<br>%{customdata[2]}<extra></extra>",
+                ))
+                fig.add_vline(x=0, line=dict(color=C_REF, width=1))
+                fig.update_xaxes(title="Average change in grade point per semester", zeroline=False,
+                                 showgrid=True, gridcolor="#ecebe8")
+                fig.update_yaxes(title=None, gridcolor="rgba(0,0,0,0)", type="category")
+                fig.update_layout(bargap=0.3)
+                st.plotly_chart(_style_fig(fig, max(360, 20 * len(rated) + 80), legend=False), use_container_width=True)
+
+        with r4c2:
+            _section_title(
+                "Toughest subject areas",
+                "Which subjects do students find hardest? Each bar shows the average grade in a subject area, "
+                "hardest at the top. **Red** subjects are below the overall average. Units are grouped by their "
+                "name (e.g. Calculus and Statistics → Mathematics), so the same subject is compared across "
+                "universities. Hover to see example units.",
+            )
+            subj = graded[graded["Unit Name"].notna()].copy()
+            subj["Area"] = subj["Unit Name"].apply(_subject_area)
+            subj = subj[subj["Area"] != "Other"]
+            areas = subj.groupby("Area").agg(
+                Mean=("GP", "mean"), Units=("GP", "count"), Students=("Student", "nunique"),
+                Schools=("School", "nunique"),
+                # Most common units in the area, one per line (short, so the tooltip isn't cut off at the edge).
+                Example=("Unit Name", lambda s: "<br>".join(
+                    "• " + _short(u, 34) for u in pd.Series(s).dropna().astype(str).str.strip().str.title()
+                    .value_counts().index[:4])),
+            )
+            areas = areas[areas["Units"] >= 8].sort_values("Mean", ascending=False)
+            if areas.empty:
+                st.info("Not enough graded units per subject area for the current filters.")
+            else:
+                fig = go.Figure()
+                fig.add_trace(go.Bar(
+                    y=areas.index, x=areas["Mean"], orientation="h", name="Average grade point",
+                    marker=dict(color=np.where(areas["Mean"] < overall_gpa, C_RED, C_BLUE),
+                                line=dict(color="white", width=1)),
+                    customdata=areas[["Units", "Students", "Schools", "Example"]],
+                    hovertemplate="<b>%{y}</b><br>Average grade point: %{x:.2f}<br>%{customdata[0]} graded units"
+                                  "<br>%{customdata[1]} students · %{customdata[2]} institutions"
+                                  "<br>Most common units:<br>%{customdata[3]}<extra></extra>",
+                ))
+                fig.update_layout(hoverlabel=dict(align="left"))
+                fig.add_vline(x=overall_gpa, line=dict(color=C_REF, width=1, dash="dot"),
+                              annotation_text=f"Overall {overall_gpa:.2f}", annotation_position="top",
+                              annotation_font=dict(color=C_TEXT_MUTED, size=11))
+                fig.update_xaxes(range=[0, 4.2], title="Average grade point", dtick=1, showgrid=True, gridcolor="#ecebe8")
+                fig.update_yaxes(title=None, gridcolor="rgba(0,0,0,0)", type="category")
+                fig.update_layout(bargap=0.3)
+                _style_fig(fig, max(360, 24 * len(areas) + 100), legend=False)
+                fig.update_layout(margin=dict(t=30))
+                st.plotly_chart(fig, use_container_width=True)
+
+        # ---- Students needing attention ----
+        # Only genuinely alarming academic signals; missing results are a reporting issue, not a student risk.
+        attention = per_student.join(trend[["Slope"]].rename(columns={"Slope": "Change"})).reset_index()
+        reasons = []
+        for _, r in attention.iterrows():
+            why = []
+            if pd.notna(r["GPA"]) and r["GPA"] < ATTENTION_MAX_GPA:
+                why.append(f"below C average ({r['GPA']:.2f})")
+            if r["Fails"] >= ATTENTION_MIN_FAILS:
+                why.append(f"{int(r['Fails'])} failed units")
+            if pd.notna(r["Change"]) and r["Change"] <= TREND_ATTENTION:
+                why.append(f"grades falling fast ({r['Change']:+.2f} per semester)")
+            reasons.append("; ".join(why))
+        attention["Why flagged"] = reasons
+        attention = attention[attention["Why flagged"] != ""]
+        st.markdown("##### 🚩 Students needing attention")
+        st.caption(
+            f"Students with a below-C average, {ATTENTION_MIN_FAILS}+ failed units, or grades falling by "
+            f"{abs(TREND_ATTENTION)}+ grade points per semester."
+        )
+        if attention.empty:
+            st.success("No students flagged under the current filters.")
+        else:
+            attention["Flags"] = attention["Why flagged"].str.count(";") + 1
+            attention = attention.sort_values(["Flags", "GPA"], ascending=[False, True])
+            st.dataframe(
+                attention[["Student", "School", "Course", "GPA", "Change", "Fails", "Why flagged"]],
+                use_container_width=True, hide_index=True, height=min(400, 36 * len(attention) + 40),
+                column_config={
+                    "GPA": st.column_config.NumberColumn("Avg grade point", format="%.2f"),
+                    "Change": st.column_config.NumberColumn("Trend / semester", format="%+.2f"),
+                    "Fails": st.column_config.NumberColumn("Failed units"),
+                    "Why flagged": st.column_config.TextColumn("Why flagged", width="large"),
+                },
+            )
+
+
     # ---- Tab Structure ----
-    tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(["📊 Overall Analysis", "👨‍🎓 High School Student Analysis", "📋 Detailed Data", "🚪 Dropouts", "🎓 Tertiary Analysis", "📇 Student contact details"])
+    tab1, tab2, tab4, tab5, tab6 = st.tabs(["📊 Overall High School Analysis", "👨‍🎓 Individual High School Analysis", "🚪 Dropouts", "🎓 Overall Tertiary Analysis", "📇 Individual Tertiary Analysis"])
 
     # --- Tab 1 ---
     with tab1:
@@ -793,7 +1183,7 @@ if show_login_page():
             student_list = []
             for student in df_main["Student"].dropna().unique():
                 student_str = str(student).strip()
-                if (student_str and 
+                if (student_str and
                     student_str not in ["Category Distribution", "CATEGORY DISTRIBUTION", "category distribution"] and
                     not student_str.lower().startswith("category") and
                     not student_str.lower().startswith("total") and
@@ -1005,82 +1395,6 @@ if show_login_page():
                     detailed_df = student_data.loc[:, ~student_data.columns.str.contains('^Unnamed')]
                     st.dataframe(detailed_df, use_container_width=True)
 
-    # --- Tab 3 ---
-    with tab3:
-        st.markdown("### 📋 Detailed Student Data")
-
-        columns_to_remove = [
-            'Unnamed: 0_x', 'Unnamed: 18', 'Unnamed: 20', 'Woodwork', 'M %', 'MM/MP', 
-            'Guardian', 'Contact', 'Unnamed: 6', 'Unnamed: 0_y', 'Unnamed: 9', 
-            'Unnamed: 10', 'Unnamed: 11'
-        ]
-
-        display_df = df_main.copy()
-
-        existing_unwanted_cols = [col for col in columns_to_remove if col in display_df.columns]
-        if existing_unwanted_cols:
-            display_df = display_df.drop(columns=existing_unwanted_cols)
-
-        if len(display_df.columns) > 0:
-            first_col = display_df.columns[0]
-            if 'Unnamed' in str(first_col) or first_col == 0:
-                display_df = display_df.drop(columns=[first_col])
-
-        seen_columns = set()
-        columns_to_keep = []
-        columns_to_drop = []
-
-        for col in display_df.columns:
-            col_lower = str(col).lower().strip()
-            if 'business' in col_lower and 'studies' in col_lower:
-                if 'business_studies' not in seen_columns:
-                    seen_columns.add('business_studies')
-                    columns_to_keep.append(col)
-                else:
-                    columns_to_drop.append(col)
-            else:
-                if col_lower not in seen_columns:
-                    seen_columns.add(col_lower)
-                    columns_to_keep.append(col)
-                else:
-                    columns_to_drop.append(col)
-
-        if columns_to_drop:
-            display_df = display_df.drop(columns=columns_to_drop)
-
-        col1, col2, col3 = st.columns(3)
-        with col1:
-            st.metric("Total Records", len(display_df))
-        with col2:
-            if "M%" in display_df.columns:
-                avg_performance = display_df["M%"].mean()
-                st.metric("Average Performance", f"{avg_performance:.1f}%")
-        with col3:
-            if "School" in display_df.columns:
-                unique_schools = display_df["School"].nunique()
-                st.metric("Schools Represented", unique_schools)
-
-        st.markdown("---")
-
-        search_term = st.text_input("🔍 Search in data (student name, school, etc.)", "")
-        if search_term:
-            text_columns = display_df.select_dtypes(include=['object']).columns
-            mask = False
-            for col in text_columns:
-                mask |= display_df[col].astype(str).str.contains(search_term, case=False, na=False)
-            display_df = display_df[mask]
-            st.info(f"Found {len(display_df)} records matching '{search_term}'")
-
-        st.dataframe(display_df, use_container_width=True, height=600)
-
-        if st.button("📥 Download Filtered Data as CSV"):
-            csv = display_df.to_csv(index=False)
-            st.download_button(
-                label="Download CSV",
-                data=csv,
-                file_name=f"student_data_filtered_{pd.Timestamp.now().strftime('%Y%m%d_%H%M%S')}.csv",
-                mime="text/csv"
-            )
     # --- Tab 4 ---
     with tab4:
         st.markdown("### 🚪 Dropouts Tracking")
@@ -1352,7 +1666,7 @@ if show_login_page():
                 if not chart_data.empty:
                     grade_order = ["A", "B", "C", "D", "E", "F", "PASS", "FAIL", "NOT AVAILABLE", "NOT APPEARED"]
                     fig_dist = px.histogram(
-                        chart_data, x="Year", color="Grade", 
+                        chart_data, x="Year", color="Grade",
                         title="Grade Distribution by Year", barmode="group",
                         category_orders={"Grade": grade_order},
                         color_discrete_sequence=px.colors.qualitative.Pastel
@@ -1377,12 +1691,19 @@ if show_login_page():
             st.markdown("---")
 
             # ==========================================
+            # 3b. PERFORMANCE INSIGHTS (grade-point analysis)
+            # ==========================================
+            render_tertiary_insights(t_filtered)
+
+            st.markdown("---")
+
+            # ==========================================
             # 4. DATA TABLES SECTION (Separated)
             # ==========================================
             full_display_cols = [col for col in ['Student', 'School', 'Course', 'Specialization', 'Student Status', 'Year', 'Semester', 'Code', 'Unit Name', 'Grade', 'Result'] if col in t_filtered.columns]
             table_config = {
-                "School": st.column_config.TextColumn("School", width="medium"), 
-                "Course": st.column_config.TextColumn("Course", width="medium"), 
+                "School": st.column_config.TextColumn("School", width="medium"),
+                "Course": st.column_config.TextColumn("Course", width="medium"),
                 "Unit Name": st.column_config.TextColumn("Unit Name", width="medium")
             }
 
