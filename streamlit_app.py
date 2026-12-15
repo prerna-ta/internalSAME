@@ -976,7 +976,7 @@ if show_login_page():
         }
 
     # ---- Tab Structure ----
-    tab1, tab2, tab4, tab5, tab6, tab7 = st.tabs(["📊 Overall High School Analysis", "👨‍🎓 Individual High School Analysis", "🚪 Dropouts", "🎓 Overall Tertiary Analysis", "📇 Student Contact Information", "🎓 Alumni"])
+    tab1, tab2, tab4, tab5, tab6, tab7 = st.tabs(["📊 Overall High School Analysis", "👨‍🎓 Individual High School Analysis", "🚪 Dropouts", "🎓 Overall Tertiary Analysis", "📇 Individual Tertiary Analysis", "🎓 Alumni"])
 
     # --- Tab 1 ---
     with tab1:
